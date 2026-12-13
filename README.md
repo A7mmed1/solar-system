@@ -1,49 +1,60 @@
-# Solar System NodeJS Application
+# Solar System · Node.js delivery lab
 
-A simple HTML+MongoDB+NodeJS project to display Solar System and it's planets.
+Explore a planet lookup from a browser request to a MongoDB query, then follow the same application through a container build. This repository uses Siddharth Barahalikar’s sample application to practice GitHub Actions, image publishing and reusable workflows.
 
----
-## Requirements
+## System design
 
-For development, you will only need Node.js and NPM installed in your environement.
+~~~mermaid
+flowchart LR
+  Browser["Browser · app-controller.js"] -->|GET /| API["Express · port 3000"]
+  Browser -->|POST /planet| API
+  API -->|findOne by numeric id| M[Mongoose]
+  M --> DB[(MongoDB planets)]
+  Probe["Health checks"] -->|GET /live and /ready| API
+~~~
 
-### Node
-- #### Node installation on Windows
+[app.js](app.js) serves the front end and the API in the same process. A lookup sends a JSON body such as `{"id": 3}`. The response comes from the matching document in the `planets` collection.
 
-  Just go on [official Node.js website](https://nodejs.org/) and download the installer.
-Also, be sure to have `git` available in your PATH, `npm` might need it (You can find git [here](https://git-scm.com/)).
+| Endpoint | What it verifies |
+| --- | --- |
+| `GET /live` | Express can answer a request |
+| `GET /ready` | The route responds with a fixed readiness value |
+| `GET /os` | Hostname and environment as reported by the process |
+| `POST /planet` | The request reaches MongoDB and can retrieve a matching document |
 
-- #### Node installation on Ubuntu
+Both health endpoints can succeed while the database is unavailable. A seeded lookup is the better smoke test for the full request path.
 
-  You can install nodejs and npm easily with apt install, just run the following commands.
+## Run locally
 
-      $ sudo apt install nodejs
-      $ sudo apt install npm
+Use Node.js, npm and a disposable MongoDB instance. The following example assumes a local database bound to loopback. For an authenticated instance, set `MONGO_USERNAME` and `MONGO_PASSWORD` in the shell. Keep credentials outside the project directory because Express serves files from that directory.
 
-- #### Other Operating Systems
-  You can find more information about the installation on the [official Node.js website](https://nodejs.org/) and the [official NPM website](https://npmjs.org/).
+~~~sh
+npm install
+export MONGO_URI=mongodb://127.0.0.1:27017/solar_lab
+npm start
+~~~
 
-If the installation was successful, you should be able to run the following command.
+Open [localhost:3000](http://localhost:3000/). In another terminal, create a sample record in that same local database and query it.
 
-    $ node --version
-    v8.11.3
+~~~sh
+mongosh mongodb://127.0.0.1:27017/solar_lab --eval 'db.planets.updateOne({id:3},{$set:{name:"Earth",description:"Third planet from the Sun"}},{upsert:true})'
+curl -s http://localhost:3000/live
+curl -s -H 'Content-Type: application/json' -d '{"id":3}' http://localhost:3000/planet
+~~~
 
-    $ npm --version
-    6.1.0
+Expect `"status":"live"` and a document containing `"name":"Earth"`. Stop the app before running `npm test` or `npm run coverage`, since the tests start their own server on port 3000. The [test suite](app-test.js) expects all eight planets with IDs 1 through 8 in order from Mercury to Neptune. The one-record example covers only Earth.
 
----
-## Install Dependencies from `package.json`
-    $ npm install
+## Delivery workflow
 
-## Run Unit Testing
-    $ npm test
+~~~mermaid
+flowchart TD
+  Event["main or feature/* push, or manual run"] --> Test["Mocha and JUnit report"]
+  Event --> Image["Build image and check /live"]
+  Image --> Registries["Docker Hub and GHCR · commit SHA"]
+  Registries --> Dev["Reusable development job"]
+  Registries -->|main only| Prod["Production environment job"]
+~~~
 
-## Run Code Coverage
-    $ npm run coverage
+Read the [main workflow](.github/workflows/solar-system.yml), [reusable job](.github/workflows/reuse-deployment.yml) and [Dockerfile](Dockerfile) together. The image job runs independently of the tests. Several steps permit failure, and both deployment jobs prepare kubectl without applying a workload. Treat this as a lab. Before using the pattern for releases, require passing tests, check database readiness and verify the running image digest after rollout.
 
-## Run Application
-    $ npm start
-
-## Access Application on Browser
-    http://localhost:3000/
-
+[Ahmmed Mohammed · Infrastructure portfolio](https://ahmmedmohammed.ca/)
